@@ -9,16 +9,16 @@ const CFG = Object.freeze({
   TZ: 'Asia/Ho_Chi_Minh', PAYMENT_MS: 300000, PREPARE_MS: 120000,
   MAX_QUANTITY: 10, MAX_ACTIVE_ORDERS: 100, MAX_CREATES_PER_MINUTE: 30,
   MAX_ROWS: 30000, POLL_MS: 10000,
-  CENTERS: 'Trung tâm', STOCK: 'Mã', HISTORY: 'Lịch sử', ORDERS: 'Đơn hàng', AUDIT: 'Đối soát'
+  CENTERS: 'Trung tâm', STOCK: 'Mã', HISTORY: 'Lịch sử', ORDERS: 'Đơn hàng', AUDIT: 'Đối soát', REFERRAL: 'Mã giới thiệu'
 });
 
 const HEADERS = Object.freeze({
   STOCK: ['Mã vé', 'Số ngày áp dụng', 'Đã xuất'],
-  HISTORY: ['Trung tâm áp dụng', 'Loại vé', 'Mã vé', 'Số ngày áp dụng', 'Thời gian áp dụng', 'Hạn sử dụng', 'Giá bán', 'Thời gian sử dụng', 'Mã đơn hàng', 'Nội dung thanh toán'],
-  ORDERS: ['Mã đơn hàng', 'Khóa yêu cầu', 'Mã băm truy cập', 'Trung tâm', 'Loại vé', 'Số lượng', 'Đơn giá', 'Tổng tiền', 'Nội dung thanh toán', 'Thời gian tạo', 'Thời gian hiện QR', 'Hết hạn thanh toán', 'Trạng thái', 'Vé giữ chỗ JSON', 'Mã đối soát', 'Thời gian xác nhận', 'Vé đã xuất JSON', 'Ghi chú', 'Email nhận vé', 'Trạng thái email', 'Thời gian gửi email', 'Lỗi email'],
+  HISTORY: ['Trung tâm áp dụng', 'Loại vé', 'Mã vé', 'Số ngày áp dụng', 'Thời gian áp dụng', 'Hạn sử dụng', 'Giá bán', 'Thời gian sử dụng', 'Mã đơn hàng', 'Nội dung thanh toán', 'Mã giới thiệu', 'Tên nhân viên'],
+  ORDERS: ['Mã đơn hàng', 'Khóa yêu cầu', 'Mã băm truy cập', 'Trung tâm', 'Loại vé', 'Số lượng', 'Đơn giá', 'Tổng tiền', 'Nội dung thanh toán', 'Thời gian tạo', 'Thời gian hiện QR', 'Hết hạn thanh toán', 'Trạng thái', 'Vé giữ chỗ JSON', 'Mã đối soát', 'Thời gian xác nhận', 'Vé đã xuất JSON', 'Ghi chú', 'Email nhận vé', 'Trạng thái email', 'Thời gian gửi email', 'Lỗi email', 'Mã giới thiệu', 'Tên nhân viên'],
   AUDIT: ['Mã đối soát', 'Lần đầu phát hiện', 'Dòng VIetQR', 'Thời gian nguồn (A)', 'Số tiền (D)', 'Nội dung (L)', 'Mã đơn hàng', 'Kết quả', 'Thời gian xử lý', 'Ghi chú']
 });
-const O = Object.freeze({id:0, request:1, tokenHash:2, center:3, type:4, qty:5, price:6, total:7, ref:8, created:9, started:10, expires:11, status:12, held:13, payment:14, paid:15, tickets:16, note:17, email:18, emailStatus:19, emailSent:20, emailError:21});
+const O = Object.freeze({id:0, request:1, tokenHash:2, center:3, type:4, qty:5, price:6, total:7, ref:8, created:9, started:10, expires:11, status:12, held:13, payment:14, paid:15, tickets:16, note:17, email:18, emailStatus:19, emailSent:20, emailError:21, refCode:22, staff:23});
 const A = Object.freeze({key:0, seen:1, sourceRow:2, sourceTime:3, amount:4, content:5, order:6, result:7, processed:8, note:9});
 
 function doGet() {
@@ -102,13 +102,15 @@ function createOrder(input) {
     const prior = orders.find(x => x.v[O.request] === input.requestKey);
     if (prior) {
       authorize_(prior, input.accessToken);
-      if (prior.v[O.center] !== text_(input.center) || prior.v[O.type] !== text_(input.type) || prior.v[O.qty] !== input.quantity || text_(prior.v[O.email]) !== email_(input.email)) {
+      if (prior.v[O.center] !== text_(input.center) || prior.v[O.type] !== text_(input.type) || prior.v[O.qty] !== input.quantity || text_(prior.v[O.email]) !== email_(input.email) || text_(prior.v[O.refCode]).toLowerCase() !== text_(input.referral).toLowerCase()) {
         throw new Error('Yêu cầu đã được dùng cho đơn khác. Hãy khôi phục đơn đang chờ.');
       }
       return publicOrder_(prior);
     }
     const product = catalog_().products.find(p => p.center === text_(input.center) && p.type === text_(input.type));
     if (!product) throw new Error('Trung tâm / loại vé chưa có giá hợp lệ duy nhất. Vui lòng liên hệ trung tâm.');
+    const referral = text_(input.referral) ? findReferral_(input.referral) : {code:'', name:''};
+    if (!referral) throw new Error('Mã giới thiệu không đúng. Hãy kiểm tra lại hoặc để trống.');
     const active = orders.filter(x => holds_(x));
     if (active.length >= CFG.MAX_ACTIVE_ORDERS) throw new Error('Hệ thống đang đông khách. Vui lòng thử lại sau ít phút.');
     throttleCreate_();
@@ -125,10 +127,30 @@ function createOrder(input) {
     do { ref = 'MDCONLINE1' + Utilities.getUuid().replace(/-/g,'').slice(0,14).toUpperCase(); } while (refs.has(ref));
     const now = Date.now();
     const v = [ref, input.requestKey, hash_(input.accessToken), product.center, product.type, input.quantity,
-      product.price, total, ref, iso_(now), '', '', 'CREATED', JSON.stringify(chosen), '', '', '', '', email_(input.email), '', '', ''];
+      product.price, total, ref, iso_(now), '', '', 'CREATED', JSON.stringify(chosen), '', '', '', '', email_(input.email), '', '', '', referral.code, referral.name];
     batch_([append_(sheet_(CFG.ORDERS), [v])]);
     return publicOrder_({v:v});
   });
+}
+
+// Mã giới thiệu: tên nhân viên hiện dưới ô nhập.
+function getReferral(code) {
+  if (typeof code !== 'string' || !text_(code) || code.length > 50) return null;
+  return findReferral_(code);
+}
+function findReferral_(code) {
+  const key = text_(code).toLowerCase(), cache = CacheService.getScriptCache();
+  let list;
+  try { list = JSON.parse(cache.get('mdc.referrals') || 'null'); } catch (_) {}
+  if (!list) {
+    const sh = book_().getSheetByName(CFG.REFERRAL);
+    const last = sh ? sh.getLastRow() : 0;
+    list = last < 2 ? [] : sh.getRange(2,1,last-1,2).getDisplayValues()
+      .map(r => [text_(r[0]), text_(r[1])]).filter(r => r[0]);
+    try { cache.put('mdc.referrals', JSON.stringify(list), 60); } catch (_) {}
+  }
+  const found = list.find(r => r[0].toLowerCase() === key);
+  return found ? {code:found[0], name:found[1]} : null;
 }
 
 // Called only after the browser has successfully loaded the QR image.
@@ -177,6 +199,7 @@ function hasPayment_(ref) {
 // Gửi email tách riêng, trang gọi sau khi đã hiện vé.
 function deliverEmail(orderId, accessToken) {
   const order=findOrder_(orderId,accessToken);
+  try{syncEcode_();}catch(e){console.error('Ecode: '+String(e.message||e));}
   if(order.v[O.status]==='PAID'&&order.v[O.email]&&(!order.v[O.emailStatus]||order.v[O.emailStatus]==='QUEUED')){
     sendTicketEmails_(orderId);
     return publicOrder_(findOrder_(orderId,accessToken));
@@ -325,6 +348,7 @@ function assertQrActive_(order) {
 
 function reconcile_() {
   const orders=locked_(function(){ensureRuntime_();return reconcileLocked_();});
+  try{syncEcode_();}catch(e){console.error('Ecode: '+String(e.message||e));}
   try{sendTicketEmails_();}catch(e){console.error('Email worker: '+String(e.message||e));}
   return orders;
 }
@@ -412,11 +436,12 @@ function reconcileLocked_(orders, onlyRef) {
             requests.push(update_(sheet_(CFG.STOCK),s.row,2,[[v[O.center]]]));
             s.used = v[O.center]; historyCodes.add(s.code);
           });
-          const history = tickets.map(t => [t.center,t.type,t.code,t.days,dateValue_(now),dateValue_(Date.parse(t.expiresAt)),t.price,'',v[O.id],v[O.ref]]);
+          const history = tickets.map(t => [t.center,t.type,t.code,t.days,dateValue_(now),dateValue_(Date.parse(t.expiresAt)),t.price,'',v[O.id],v[O.ref],v[O.refCode],v[O.staff]]);
           requests.push(append_(sheet_(CFG.HISTORY),history));
           v[O.status] = 'PAID'; v[O.payment] = tx.key; v[O.paid] = iso_(now); v[O.tickets] = JSON.stringify(tickets);
           v[O.note] = '';
           changedOrders.add(order); claimed.add(tx.key);
+          queueEcode_(v[O.id]);
           result = 'ĐÃ XUẤT VÉ';
         }
       } else result = 'CẦN KIỂM TRA';
@@ -611,7 +636,8 @@ function validateRequest_(v) {
   if (!v || typeof v!=='object' || typeof v.requestKey!=='string' || !/^[a-f0-9]{32}$/.test(v.requestKey) ||
       typeof v.accessToken!=='string' || !/^[a-f0-9]{64}$/.test(v.accessToken) ||
       typeof v.center!=='string' || typeof v.type!=='string' || v.center.length>200 || v.type.length>200 ||
-      !Number.isInteger(v.quantity) || v.quantity<1 || v.quantity>CFG.MAX_QUANTITY) throw new Error('Thông tin đặt vé không hợp lệ.');
+      !Number.isInteger(v.quantity) || v.quantity<1 || v.quantity>CFG.MAX_QUANTITY ||
+      (v.referral!=null && (typeof v.referral!=='string' || v.referral.length>50))) throw new Error('Thông tin đặt vé không hợp lệ.');
 }
 function publicOrder_(order) {
   const v=order.v;
@@ -664,7 +690,7 @@ function rows_(sh,width,start) {
 }
 function ensureRuntime_() {
   // Tiêu đề sheet hiếm khi đổi: chỉ kiểm tra lại sau mỗi 10 phút.
-  const cache=CacheService.getScriptCache(), key='mdc.runtime.'+CFG.SPREADSHEET_ID;
+  const cache=CacheService.getScriptCache(), key='mdc.runtime.v2.'+CFG.SPREADSHEET_ID;
   if(cache.get(key))return;
   const ss=book_();
   ['ORDERS','HISTORY','AUDIT'].forEach(k=>ensureSheet_(ss,CFG[k],HEADERS[k],false));

@@ -2,7 +2,7 @@
 // Số tham số của từng hàm được phép gọi.
 const FUNCTIONS = {
   getCatalog: 0, createOrder: 1, activateOrder: 2, getOrder: 2,
-  cancelOrder: 2, getRequestOrder: 2, getMyTickets: 1, getPaymentQr: 2, deliverEmail: 2,
+  cancelOrder: 2, getRequestOrder: 2, getMyTickets: 1, getPaymentQr: 2, deliverEmail: 2, getReferral: 1,
 };
 const MAX_BODY = 4096;
 const CATALOG_MS = 60000;

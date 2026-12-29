@@ -46,6 +46,7 @@ dialog{border:1px solid var(--line);border-radius:18px;padding:24px;width:calc(1
           <div class="field"><span class="label" id="typeLabel">Loại vé</span><div id="types" class="types" role="group" aria-labelledby="typeLabel"><span class="loading-text">Chọn trung tâm để xem loại vé.</span></div></div>
           <div class="qty-row"><label for="quantity">Số lượng<small>Mỗi bé là 01 vé</small></label><div class="counter"><button type="button" id="minus" aria-label="Giảm số lượng">−</button><input id="quantity" type="number" min="1" max="10" value="1" required inputmode="numeric"><button type="button" id="plus" aria-label="Tăng số lượng">+</button></div></div>
           <div class="field"><label for="email">Email nhận vé</label><input id="email" name="ticket-email" type="email" required maxlength="254" autocomplete="off" inputmode="email" spellcheck="false" placeholder="mailcuaban@gmail.com" aria-describedby="emailHelp"><p class="sub" id="emailHelp" style="margin:5px 0 0">Mã vé được gửi về email sau khi xác nhận thanh toán.</p></div>
+          <div class="field"><label for="referral">Mã giới thiệu (không bắt buộc)</label><input id="referral" type="text" maxlength="50" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Nhập mã nếu có" aria-describedby="referralName"><p class="sub" id="referralName" role="status" style="margin:5px 0 0" hidden></p></div>
           <div class="price-box"><div class="price-line"><span>Đơn giá</span><span id="unitPrice">—</span></div><div class="total"><span>Tổng thanh toán</span><div><strong id="totalPrice">—</strong><small>VND</small></div></div></div>
           <div id="buyError" class="error" role="alert" hidden></div><button type="button" id="catalogRetry" class="secondary catalog-retry" hidden>Tải lại danh mục vé</button><button class="primary" id="buyButton" type="submit" disabled>Thanh toán <span aria-hidden="true">→</span></button><p class="footnote">Mỗi bé được đi kèm 01 phụ huynh miễn phí</p>
         </form>
@@ -62,7 +63,7 @@ dialog{border:1px solid var(--line);border-radius:18px;padding:24px;width:calc(1
         <p class="footnote">Chỉ hủy khi chưa chuyển khoản. Sau khi hủy, không dùng lại mã QR cũ.</p>
       </div></section>
       <section id="resultView" class="wide" hidden><div class="success-top" id="successTop"><div class="success-icon">✓</div><h2>Thanh toán thành công</h2><p>Vé của bạn đã sẵn sàng.</p></div><p id="emailDelivery" class="hint no-print" hidden></p><button id="refreshEmail" type="button" class="secondary no-print" hidden>Kiểm tra email</button><div id="issuedTickets"></div><div id="terminalMessage" class="panel terminal" hidden><div class="success-icon" id="terminalIcon">◷</div><h2 id="terminalTitle"></h2><p id="terminalText"></p><p id="terminalRef"></p></div><div class="payment-actions no-print"><button class="primary" id="printTickets">In vé / Lưu PDF <span aria-hidden="true">↗</span></button><button class="secondary" id="newOrder">Đặt vé mới</button></div></section>
-    </main><footer class="footer"><span>© Funny Kids & Paymore</span><span>Hotline: 1900 996 664.</span></footer>
+    </main><footer class="footer"><span>© Funny Kids & Paymore</span><span>Mỗi ngày một niềm vui.</span></footer>
   </div>
   <dialog id="lookupDialog"><h2>Vé của tôi</h2><form id="lookupForm"><label for="lookupCode">Nội dung thanh toán</label><input id="lookupCode" type="text" autocomplete="off" spellcheck="false" required placeholder="Gõ nội dung thanh toán"><div id="lookupError" class="error" role="alert" hidden></div><div class="dialog-actions"><button type="button" class="secondary" id="lookupClose">Đóng</button><button type="submit" class="primary" id="lookupSubmit">Tìm</button></div></form></dialog>
   <dialog id="qrSaveDialog"><h2>Lưu ảnh thanh toán</h2><p class="sub">Chạm giữ ảnh để lưu vào Ảnh, hoặc chọn Tải về.</p><img id="qrSaveImage" alt="Ảnh QR để lưu vào điện thoại"><p id="qrSaveExpiry"></p><div class="dialog-actions"><button type="button" class="secondary" id="qrSaveClose">Đóng</button><button type="button" class="primary" id="qrSaveDownload">Tải về</button></div><button type="button" class="quiet" id="shareQr" hidden>Chia sẻ / Lưu vào Ảnh</button></dialog>
@@ -127,11 +128,21 @@ dialog{border:1px solid var(--line);border-radius:18px;padding:24px;width:calc(1
   }
   function quantity(){const n=Number($('quantity').value);return Number.isInteger(n)&&n>=1&&n<=(catalog?catalog.maxQuantity:10)?n:0;}
   function updatePrice(){const q=quantity();$('unitPrice').textContent=selected?money(selected.price)+' VND':'—';$('totalPrice').textContent=selected&&q?money(selected.price*q):'—';$('buyButton').disabled=busy||!selected||!q;$('minus').disabled=busy||q<=1;$('plus').disabled=busy||!q||q>=Number($('quantity').max);}
-  function setBusy(value){busy=value;$('center').disabled=value||!catalog||!catalog.products.length;$('quantity').disabled=value;$('email').disabled=value;for(const b of $('types').children)b.disabled=value;updatePrice();$('buyButton').innerHTML=value?'Đang tạo đơn…':'Thanh toán <span aria-hidden="true">→</span>';}
+  function setBusy(value){busy=value;$('center').disabled=value||!catalog||!catalog.products.length;$('quantity').disabled=value;$('email').disabled=value;$('referral').disabled=value;for(const b of $('types').children)b.disabled=value;updatePrice();$('buyButton').innerHTML=value?'Đang tạo đơn…':'Thanh toán <span aria-hidden="true">→</span>';}
+  let referralTimer=null, referralSeq=0;
+  function showReferral(text){$('referralName').textContent=text;show('referralName',!!text);}
+  function clearReferral(){referralSeq++;clearTimeout(referralTimer);$('referral').value='';showReferral('');}
+  function checkReferral(){
+    const code=$('referral').value.trim(),seq=++referralSeq;clearTimeout(referralTimer);showReferral('');
+    if(!code)return;
+    referralTimer=setTimeout(async()=>{
+      try{const r=await call('getReferral',code);if(seq===referralSeq)showReferral(r?'Nhân viên: '+r.name:'Không tìm thấy mã giới thiệu.');}catch{}
+    },500);
+  }
   async function submitBooking(e){e.preventDefault();if(busy||!selected||!quantity()||!$('bookingForm').reportValidity())return;setBusy(true);error('buyError','');
     try{
       // Credentials live only in this page; retries within the page reuse the same request.
-      if(!credentials || credentials.id || !credentials.request){credentials={accessToken:randomHex(32),request:{center:selected.center,type:selected.type,quantity:quantity(),email:$('email').value.trim(),requestKey:randomHex(16)}};}
+      if(!credentials || credentials.id || !credentials.request){credentials={accessToken:randomHex(32),request:{center:selected.center,type:selected.type,quantity:quantity(),email:$('email').value.trim(),referral:$('referral').value.trim(),requestKey:randomHex(16)}};}
       await finishCreate();
     }catch(e){
       // Distinguish a rejected request from an uncertain response, under the same server lock.
@@ -263,7 +274,7 @@ dialog{border:1px solid var(--line);border-radius:18px;padding:24px;width:calc(1
   function resetBooking(){
     stateEpoch++;stopTimers();releaseQr();credentials=null;order=null;
     
-    $('email').value='';$('lookupCode').value='';$('issuedTickets').replaceChildren();show('emailDelivery',false);show('refreshEmail',false);
+    $('email').value='';clearReferral();$('lookupCode').value='';$('issuedTickets').replaceChildren();show('emailDelivery',false);show('refreshEmail',false);
     view('buyView');error('buyError','');setBusy(false);
     if(catalog){chooseCenter();}else{loadCatalog();}
   }
@@ -294,7 +305,7 @@ dialog{border:1px solid var(--line);border-radius:18px;padding:24px;width:calc(1
   async function lookup(e){e.preventDefault();const content=$('lookupCode').value.trim();if(!content){error('lookupError','Gõ nội dung thanh toán.');return;}
     $('lookupSubmit').disabled=true;error('lookupError','');try{const v=await call('getMyTickets',content);if(v.status==='PAID'||v.status==='EXPIRED'){$('lookupDialog').close();renderResult(v);return;}const msg=v.status==='PENDING'?'Chưa thanh toán.':v.status==='REVIEW'?'Đang kiểm tra.':v.status==='NOT_FOUND'?'Không tìm thấy.':(v.message||'Chưa có vé.');error('lookupError',msg);}catch(e){error('lookupError',e.message);}finally{$('lookupSubmit').disabled=false;}}
   $('catalogRetry').onclick=loadCatalog;
-  $('center').onchange=chooseCenter;$('quantity').oninput=updatePrice;
+  $('referral').oninput=checkReferral;$('center').onchange=chooseCenter;$('quantity').oninput=updatePrice;
   $('minus').onclick=()=>{$('quantity').value=Math.max(1,(quantity()||1)-1);updatePrice();};$('plus').onclick=()=>{$('quantity').value=Math.min(Number($('quantity').max),(quantity()||1)+1);updatePrice();};
   $('bookingForm').onsubmit=submitBooking;$('checkButton').onclick=checkPayment;$('qrRetry').onclick=()=>renderOrder(order);$('cancelPayment').onclick=cancelPayment;
   $('downloadQr').onclick=downloadQr;$('openQrImage').onclick=openQrImage;$('qrSaveDownload').onclick=downloadQr;$('shareQr').onclick=shareQr;$('qrSaveClose').onclick=()=>$('qrSaveDialog').close();
