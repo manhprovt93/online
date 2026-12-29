@@ -153,19 +153,35 @@ function activateOrder(orderId, accessToken) {
 }
 
 function getOrder(orderId, accessToken) {
-  const result=locked_(function () {
+  // Đường nhanh: chỉ đọc, không khóa. Phần lớn lượt kiểm tra là "chưa thấy tiền".
+  const snapshot=findOrder_(orderId,accessToken);
+  if(['PAID','CANCELLED','REVIEW'].includes(snapshot.v[O.status]))return publicOrder_(snapshot);
+  if(snapshot.v[O.status]==='PENDING'&&Date.now()<millis_(snapshot.v[O.expires])&&!hasPayment_(snapshot.v[O.ref]))return publicOrder_(snapshot);
+  return locked_(function () {
     ensureRuntime_();
     const orders=readOrders_(), order=findOrder_(orderId,accessToken,orders);
-    if(!['PAID','CANCELLED'].includes(order.v[O.status]))reconcileLocked_(orders);
+    if(!['PAID','CANCELLED'].includes(order.v[O.status]))reconcileLocked_(orders,canonicalRef_(order.v[O.ref]));
     return publicOrder_(order);
   });
-  if(result.status==='PAID'&&result.email&&(!result.emailStatus||result.emailStatus==='QUEUED')){
-    try{
-      sendTicketEmails_(orderId);
-      return locked_(function(){return publicOrder_(findOrder_(orderId,accessToken));});
-    }catch(e){console.error('Email dispatch: '+String(e.message||e));}
+}
+
+// Chỉ đọc cột L của nguồn VIetQR.
+function hasPayment_(ref) {
+  const sh=sourceSheet_(), count=sh.getLastRow()-CFG.PAYMENT_FIRST_ROW+1;
+  if(count<1)return false;
+  const needle=String(ref).replace(/^MDC/,'');
+  return sh.getRange(CFG.PAYMENT_FIRST_ROW,12,count,1).getValues()
+    .some(r=>String(r[0]).toUpperCase().replace(/[^A-Z0-9]/g,'').indexOf(needle)>=0);
+}
+
+// Gửi email tách riêng, trang gọi sau khi đã hiện vé.
+function deliverEmail(orderId, accessToken) {
+  const order=findOrder_(orderId,accessToken);
+  if(order.v[O.status]==='PAID'&&order.v[O.email]&&(!order.v[O.emailStatus]||order.v[O.emailStatus]==='QUEUED')){
+    sendTicketEmails_(orderId);
+    return publicOrder_(findOrder_(orderId,accessToken));
   }
-  return result;
+  return publicOrder_(order);
 }
 
 function cancelOrder(orderId, accessToken) {
@@ -313,7 +329,7 @@ function reconcile_() {
   return orders;
 }
 
-function reconcileLocked_(orders) {
+function reconcileLocked_(orders, onlyRef) {
   orders = orders || readOrders_();
   if (!orders.length) return orders;
   const byRef = new Map();
@@ -333,7 +349,7 @@ function reconcileLocked_(orders) {
   raw.forEach((v,i) => {
     const content = text_(v[11]);
     const refs = extractRefs_(content);
-    if (!refs.length) return;
+    if (!refs.length || (onlyRef && !refs.includes(onlyRef))) return;
     const amount = money_(v[3]);
     // J (values_0_8) thường là thời gian giao dịch thật; A là thời gian webhook tới.
     // Ưu tiên J để không loại nhầm giao dịch trả đúng hạn nhưng webhook về chậm.
@@ -647,9 +663,13 @@ function rows_(sh,width,start) {
   return last<start ? [] : sh.getRange(start,1,last-start+1,width).getValues();
 }
 function ensureRuntime_() {
+  // Tiêu đề sheet hiếm khi đổi: chỉ kiểm tra lại sau mỗi 10 phút.
+  const cache=CacheService.getScriptCache(), key='mdc.runtime.'+CFG.SPREADSHEET_ID;
+  if(cache.get(key))return;
   const ss=book_();
   ['ORDERS','HISTORY','AUDIT'].forEach(k=>ensureSheet_(ss,CFG[k],HEADERS[k],false));
   SpreadsheetApp.flush();
+  cache.put(key,'1',600);
 }
 function ensureSheet_(ss,name,headers,format) {
   let sh=ss.getSheetByName(name);

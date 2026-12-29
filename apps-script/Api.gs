@@ -6,7 +6,7 @@ function doPost(e) {
   if (!secret || !body || body.secret !== secret) return apiReply_({ok:false, error:'Không có quyền truy cập.'});
   const functions = {
     getCatalog:getCatalog, createOrder:createOrder, activateOrder:activateOrder, getOrder:getOrder,
-    cancelOrder:cancelOrder, getRequestOrder:getRequestOrder, getMyTickets:getMyTickets, getPaymentQr:getPaymentQr
+    cancelOrder:cancelOrder, getRequestOrder:getRequestOrder, getMyTickets:getMyTickets, getPaymentQr:getPaymentQr, deliverEmail:deliverEmail
   };
   if (!Object.prototype.hasOwnProperty.call(functions, body.fn) || !Array.isArray(body.args)) {
     return apiReply_({ok:false, error:'Yêu cầu không được hỗ trợ.'});
