@@ -1,0 +1,12 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "online",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "assets": { "directory": "./public", "binding": "ASSETS" },
+  "vars": {
+    "APPS_SCRIPT_URL": "https://script.google.com/macros/s/AKfycbyRAsWG07I6XACUALCjyLTAglrtFTjGdzQ_ZIuv1CzNKy8-LQiKERSCa2jv-kFP-LpZDw/exec"
+  },
+  "observability": { "enabled": true }
+}
